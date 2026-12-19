@@ -44,6 +44,7 @@
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QTimer>
+#include <QToolButton>
 #include <QMetaObject>
 #include <QVBoxLayout>
 #include <QGridLayout>
@@ -82,6 +83,15 @@ QString profile_string(const char *name, const QString &fallback = {})
 		return fallback;
 	const char *value = config_get_string(config, config_section, name);
 	return value ? QString::fromUtf8(value) : fallback;
+}
+
+// "Now" summary line, in Arabic (escapes keep the source encoding-independent).
+QString format_now_line(double offered, double delivered, double target)
+{
+	return QStringLiteral("\u0627\u0644\u0622\u0646 \u00b7 \u0627\u0644\u0645\u0639\u0631\u0648\u0636 %1 \u0645\u064a\u063a\u0627\u0628\u062a/\u062b \u00b7 \u0627\u0644\u0645\u064f\u0633\u0644\u064e\u0651\u0645 %2 \u0645\u064a\u063a\u0627\u0628\u062a/\u062b \u00b7 \u0647\u062f\u0641 \u0627\u0644\u062a\u062d\u0643\u0645 %3 \u0645\u064a\u063a\u0627\u0628\u062a/\u062b")
+		.arg(offered, 0, 'f', 1)
+		.arg(delivered, 0, 'f', 1)
+		.arg(target, 0, 'f', 1);
 }
 
 // Gear icon drawn in code: always centred, never clipped, no font dependency.
@@ -635,6 +645,7 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	simpleLayout->addWidget(simpleChart_, 1);
 	simpleNow_ = new QLabel(simplePage);
 	simpleNow_->setAlignment(Qt::AlignCenter);
+	simpleNow_->setLayoutDirection(Qt::RightToLeft);
 	simpleNow_->setWordWrap(true);
 	simpleLayout->addWidget(simpleNow_);
 	simpleLayout->addStretch(1);
@@ -663,6 +674,7 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	statusBar->addWidget(overviewTitle_);
 	statusBar->addStretch(1);
 	statusBar->addWidget(startStop_);
+	startStop_->setVisible(false); // start/stop lives on the simple page only
 	overviewBox->addLayout(statusBar);
 	overviewLayout_ = new QGridLayout();
 	overviewLayout_->setContentsMargins(0, 0, 0, 0);
@@ -719,11 +731,20 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	bitrateRow->addWidget(maxBitrate_, 1);
 	layout->addLayout(bitrateRow);
 
-	auto *encoderTitle = new QLabel(tr("Encoder"), advancedPage);
-	QFont encoderTitleFont = encoderTitle->font();
+	// The encoder settings stay collapsed until the arrow is clicked.
+	auto *encoderToggle = new QToolButton(advancedPage);
+	encoderToggle->setText(tr("Encoder"));
+	encoderToggle->setToolTip(tr("Show or hide the encoder settings"));
+	encoderToggle->setCheckable(true);
+	encoderToggle->setChecked(false);
+	encoderToggle->setArrowType(Qt::RightArrow);
+	encoderToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	encoderToggle->setAutoRaise(true);
+	encoderToggle->setCursor(Qt::PointingHandCursor);
+	QFont encoderTitleFont = encoderToggle->font();
 	encoderTitleFont.setWeight(QFont::DemiBold);
-	encoderTitle->setFont(encoderTitleFont);
-	layout->addWidget(encoderTitle);
+	encoderToggle->setFont(encoderTitleFont);
+	layout->addWidget(encoderToggle, 0, Qt::AlignLeft);
 
 	auto *encoderBox = new QWidget(advancedPage);
 	auto *settingsGrid = new QGridLayout(encoderBox);
@@ -746,6 +767,11 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	settingsGrid->addWidget(new QLabel(tr("Custom audio encoder"), encoderBox), 2, 0);
 	settingsGrid->addWidget(customAudioEncoder_, 2, 1);
 	settingsGrid->setColumnStretch(1, 1);
+	encoderBox->setVisible(false);
+	connect(encoderToggle, &QToolButton::toggled, this, [encoderToggle, encoderBox](bool open) {
+		encoderBox->setVisible(open);
+		encoderToggle->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+	});
 	layout->addWidget(encoderBox);
 
 	auto *adapterHeader = new QHBoxLayout();
@@ -1449,12 +1475,11 @@ void SrtlaDock::updateHistoryPanel()
 	const auto noHistory = std::array<std::deque<double>, 6>{};
 	const auto &history = found == linkHistory_.end() ? noHistory : found->second;
 	if (history[3].empty() || history[4].empty() || history[5].empty()) {
+		historyNow_->setLayoutDirection(Qt::LeftToRight);
 		historyNow_->setText(tr("No history yet · start output to collect link telemetry"));
 	} else {
-		historyNow_->setText(tr("Now · Offered %1 Mb/s · Delivered %2 Mb/s · CC target %3 Mb/s")
-			.arg(history[3].back(), 0, 'f', 1)
-			.arg(history[4].back(), 0, 'f', 1)
-			.arg(history[5].back(), 0, 'f', 1));
+		historyNow_->setLayoutDirection(Qt::RightToLeft);
+		historyNow_->setText(format_now_line(history[3].back(), history[4].back(), history[5].back()));
 	}
 	const std::vector<HistoryChartWidget::Series> bandwidth = {
 		{tr("Offered"), history_tail(history[3], historyWindowSeconds_), QColor(184, 196, 216), Qt::SolidLine},
@@ -1483,10 +1508,7 @@ void SrtlaDock::updateSimpleChart()
 		const auto latest = [this](std::size_t index) {
 			return totalHistory_[index].empty() ? 0.0 : totalHistory_[index].back();
 		};
-		simpleNow_->setText(tr("Now · Offered %1 Mb/s · Delivered %2 Mb/s · CC target %3 Mb/s")
-					    .arg(latest(0), 0, 'f', 1)
-					    .arg(latest(1), 0, 'f', 1)
-					    .arg(latest(2), 0, 'f', 1));
+		simpleNow_->setText(format_now_line(latest(0), latest(1), latest(2)));
 	}
 }
 
