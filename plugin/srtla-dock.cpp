@@ -464,7 +464,14 @@ protected:
 		for (size_t tick = 0; tick < times.size(); ++tick) {
 			const double x = plot.left() + tick * plot.width() / 2.0;
 			painter.setPen(text);
-			painter.drawText(QRectF(x - 35.0, plot.bottom() + 2.0, 70.0, 16.0), Qt::AlignHCenter | Qt::AlignVCenter, times[tick]);
+			if (tick + 1 == times.size()) {
+				// Last label ends exactly at the plot edge instead of being centred on it.
+				painter.drawText(QRectF(plot.right() - 70.0, plot.bottom() + 2.0, 70.0, 16.0),
+					Qt::AlignRight | Qt::AlignVCenter, times[tick]);
+			} else {
+				painter.drawText(QRectF(x - 35.0, plot.bottom() + 2.0, 70.0, 16.0),
+					Qt::AlignHCenter | Qt::AlignVCenter, times[tick]);
+			}
 		}
 
 		for (const auto &series : series_) {
@@ -1592,7 +1599,7 @@ void SrtlaDock::syncSimpleView()
 		// The engine keeps an old error flagged while data is still flowing.
 		label = tr("Live");
 		color = QStringLiteral("#2e9e6b");
-		detail = tr("Networks: %1 · %2").arg(metricValues_[5]->text(), metricValues_[3]->text());
+		detail = tr("Networks: %1").arg(metricValues_[5]->text());
 	} else if (raw == QStringLiteral("Starting")) {
 		label = tr("Connecting…");
 		color = QStringLiteral("#d49a2a");
@@ -1606,6 +1613,7 @@ void SrtlaDock::syncSimpleView()
 		label = raw;
 		color = QStringLiteral("#d49a2a");
 	}
+	simpleStatus_->setTextFormat(Qt::PlainText);
 	simpleStatus_->setText(label);
 	simpleStatus_->setStyleSheet(QStringLiteral("color: %1;").arg(color));
 	simpleDetail_->setText(detail);
