@@ -274,8 +274,8 @@ class SparklineWidget final : public QWidget {
 public:
 	explicit SparklineWidget(QWidget *parent = nullptr) : QWidget(parent)
 	{
-		setMinimumSize(48, 18);
-		setMaximumHeight(24);
+		setMinimumSize(48, 10);
+		setMaximumHeight(12);
 		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 		setAttribute(Qt::WA_TransparentForMouseEvents);
 	}
@@ -660,8 +660,8 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	// --- Page 2: advanced view (encoder, bitrate, network adapters) -------
 	auto *advancedPage = new QWidget();
 	auto *layout = new QVBoxLayout(advancedPage);
-	layout->setContentsMargins(8, 8, 8, 8);
-	layout->setSpacing(6);
+	layout->setContentsMargins(6, 6, 6, 6);
+	layout->setSpacing(4);
 	backButton_ = new QPushButton(tr("← Back"), advancedPage);
 	startStop_ = new QPushButton(tr("Start"), this);
 	state_ = new QLabel(tr("Idle"), this);
@@ -670,8 +670,8 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	auto *overview = new QFrame(this);
 	overview->setFrameShape(QFrame::StyledPanel);
 	auto *overviewBox = new QVBoxLayout(overview);
-	overviewBox->setContentsMargins(8, 6, 8, 6);
-	overviewBox->setSpacing(5);
+	overviewBox->setContentsMargins(6, 3, 6, 3);
+	overviewBox->setSpacing(2);
 	auto *statusBar = new QHBoxLayout();
 	statusBar->setContentsMargins(0, 0, 0, 0);
 	statusBar->addWidget(backButton_);
@@ -685,8 +685,8 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	overviewBox->addLayout(statusBar);
 	overviewLayout_ = new QGridLayout();
 	overviewLayout_->setContentsMargins(0, 0, 0, 0);
-	overviewLayout_->setHorizontalSpacing(14);
-	overviewLayout_->setVerticalSpacing(5);
+	overviewLayout_->setHorizontalSpacing(10);
+	overviewLayout_->setVerticalSpacing(2);
 	const std::array<QString, 6> metricNames = {
 		tr("ABR"), tr("RTT / latency"), tr("Send queue"),
 		tr("Video"), tr("Target"), tr("Active links")};
@@ -695,14 +695,14 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 		metricTiles_[static_cast<size_t>(index)] = tile;
 		auto *tileLayout = new QVBoxLayout(tile);
 		tileLayout->setContentsMargins(0, 0, 0, 0);
-		tileLayout->setSpacing(1);
+		tileLayout->setSpacing(0);
 		auto *title = new QLabel(metricNames[static_cast<size_t>(index)], tile);
 		QFont titleFont = title->font();
 		titleFont.setPointSize(std::max(8, titleFont.pointSize() - 1));
 		title->setFont(titleFont);
 		metricValues_[static_cast<size_t>(index)] = new QLabel(QStringLiteral("--"), tile);
 		QFont valueFont = metricValues_[static_cast<size_t>(index)]->font();
-		valueFont.setPointSize(valueFont.pointSize() + 2);
+		valueFont.setPointSize(valueFont.pointSize() + 1);
 		valueFont.setWeight(QFont::DemiBold);
 		metricValues_[static_cast<size_t>(index)]->setFont(valueFont);
 		metricValues_[static_cast<size_t>(index)]->setMinimumWidth(55);
@@ -796,9 +796,7 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	adapterHeader->addWidget(showAllAdapters_);
 	layout->addLayout(adapterHeader);
 	connect(showAllAdapters_, &QCheckBox::toggled, this, [this] { applyAdapterVisibility(); });
-	trendHint_ = new QLabel(tr("Inline trends · same window"), this);
-	trendHint_->setAlignment(Qt::AlignRight);
-	layout->addWidget(trendHint_);
+	// "Inline trends" hint removed on purpose (trendHint_ stays null) to save vertical space.
 
 	links_ = new QTableWidget(this);
 	links_->setColumnCount(9);
@@ -878,29 +876,32 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	historyBodyLayout->setSpacing(4);
 	auto *legend = new QHBoxLayout();
 	legend->setContentsMargins(0, 0, 0, 0);
+	legend->setDirection(QBoxLayout::RightToLeft);
 	const auto addLegendItem = [legend, historyPanel](const QString &name, const QColor &color, Qt::PenStyle style) {
 		auto *swatch = new QLabel(style == Qt::DashLine ? QStringLiteral("┄┄") : QStringLiteral("━━"), historyPanel);
 		swatch->setStyleSheet(QStringLiteral("color: %1; font-weight: 600;").arg(color.name()));
 		legend->addWidget(swatch);
 		legend->addWidget(new QLabel(name, historyPanel));
 	};
-	addLegendItem(tr("Offered"), QColor(184, 196, 216), Qt::SolidLine);
-	addLegendItem(tr("Delivered"), QColor(111, 199, 164), Qt::SolidLine);
-	addLegendItem(tr("CC target"), QColor(225, 173, 82), Qt::DashLine);
-	legend->addWidget(new QLabel(tr("Mb/s · shared scale"), historyPanel));
+	addLegendItem(QStringLiteral("\u0627\u0644\u0645\u0639\u0631\u0648\u0636"), QColor(184, 196, 216), Qt::SolidLine);
+	addLegendItem(QStringLiteral("\u0627\u0644\u0645\u064f\u0633\u0644\u064e\u0651\u0645"), QColor(111, 199, 164), Qt::SolidLine);
+	addLegendItem(QStringLiteral("\u0647\u062f\u0641 \u0627\u0644\u062a\u062d\u0643\u0645"), QColor(225, 173, 82), Qt::DashLine);
+	legend->addWidget(new QLabel(QStringLiteral("\u0645\u064a\u063a\u0627\u0628\u062a/\u062b \u00b7 \u0645\u0642\u064a\u0627\u0633 \u0645\u0634\u062a\u0631\u0643"), historyPanel));
 	legend->addStretch(1);
 	historyBodyLayout->addLayout(legend);
 	auto *chartGrid = new QGridLayout();
 	chartGrid->setContentsMargins(0, 0, 0, 0);
 	chartGrid->setHorizontalSpacing(12);
 	chartGrid->setVerticalSpacing(4);
-	const std::array<QString, 3> chartTitles = {tr("Offered, delivered & congestion target"), tr("RTT · ms"), tr("NAK rate · %")};
+	const std::array<QString, 3> chartTitles = {QStringLiteral("\u0627\u0644\u0645\u0639\u0631\u0648\u0636 \u0648\u0627\u0644\u0645\u064f\u0633\u0644\u064e\u0651\u0645 \u0648\u0647\u062f\u0641 \u0627\u0644\u062a\u062d\u0643\u0645 \u0628\u0627\u0644\u0627\u0632\u062f\u062d\u0627\u0645"), tr("RTT · ms"), tr("NAK rate · %")};
 	for (size_t index = 0; index < historyCharts_.size(); ++index) {
 		auto *container = new QWidget(historyBody);
 		auto *chartLayout = new QVBoxLayout(container);
 		chartLayout->setContentsMargins(0, 0, 0, 0);
 		chartLayout->setSpacing(1);
 		auto *title = new QLabel(chartTitles[index], container);
+		if (index == 0)
+			title->setLayoutDirection(Qt::RightToLeft);
 		chartLayout->addWidget(title);
 		historyCharts_[index] = new HistoryChartWidget(container);
 		historyCharts_[index]->setMinimumHeight(index == 0 ? 124 : 96);
