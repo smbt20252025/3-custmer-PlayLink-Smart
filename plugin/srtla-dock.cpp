@@ -1011,6 +1011,9 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 
 SrtlaDock::~SrtlaDock()
 {
+	if (startThread_.joinable())
+		startThread_.join();
+	startInFlight_ = false;
 	stopOutput();
 	if (output_)
 		obs_output_release(output_);
@@ -1071,10 +1074,11 @@ QByteArray SrtlaDock::websocketStatusJson()
 
 bool SrtlaDock::websocketSetOutputActive(bool active, QString &error)
 {
-	if (running_ == active)
+	const auto isActive = [this] { return (running_ || startInFlight_) && !cancelStart_; };
+	if (isActive() == active)
 		return true;
 	toggleOutput();
-	if (running_ != active) {
+	if (isActive() != active) {
 		error = state_ ? state_->text() : tr("Unable to change output state.");
 		return false;
 	}
@@ -1227,6 +1231,12 @@ static void srtla_dock_on_output_stop(void *param, calldata_t *cd);
 
 void SrtlaDock::stopOutput()
 {
+	if (startInFlight_) {
+		// The output is still being started on the worker thread; stop as
+		// soon as that attempt finishes (see onStartFinished).
+		cancelStart_ = true;
+		return;
+	}
 	running_ = false;
 	if (output_) {
 		if (auto *stop_handler = obs_output_get_signal_handler(output_))
@@ -1583,7 +1593,7 @@ void SrtlaDock::syncSimpleView()
 	QString label;
 	QString detail;
 	QString color = QStringLiteral("#8a8f98");
-	const bool busy = running_ || retryPending_;
+	const bool busy = running_ || retryPending_ || startInFlight_;
 	const bool engineFlag = running_ && raw == QStringLiteral("Error");
 	const bool delivering = !totalHistory_[1].empty() && totalHistory_[1].back() > 0.0;
 	if (raw.startsWith(QStringLiteral("Error")) && !engineFlag) {
@@ -1620,6 +1630,7 @@ void SrtlaDock::syncSimpleView()
 	simpleDetail_->setText(detail);
 	simpleDetail_->setVisible(!detail.isEmpty());
 	simpleStart_->setText(startStop_->text());
+	simpleStart_->setEnabled(!(startInFlight_ && cancelStart_));
 	// Green while idle (Start), red while streaming (Stop).
 	const QString buttonColor = busy ? QStringLiteral("#d64545") : QStringLiteral("#2e9e6b");
 	const QString buttonHover = busy ? QStringLiteral("#e05a5a") : QStringLiteral("#38b27c");
@@ -1689,6 +1700,14 @@ void SrtlaDock::toggleOutput()
 		autoRetriesLeft_ = 0;
 		startStop_->setText(tr("Start"));
 		state_->setText(tr("Idle"));
+		return;
+	}
+	if (startInFlight_) {
+		// Stop pressed while connecting: cancel when the attempt returns.
+		cancelStart_ = true;
+		autoRetriesLeft_ = 0;
+		state_->setText(tr("Stopping"));
+		syncSimpleView();
 		return;
 	}
 	if (running_) {
@@ -1825,21 +1844,58 @@ void SrtlaDock::toggleOutput()
 	if (source_output)
 		obs_output_release(source_output);
 	obs_output_update(output_, settings_);
-	if (!obs_output_start(output_)) {
+	// obs_output_start() blocks until the server answers (up to 15 s). Calling
+	// it on the UI thread froze OBS, so it runs on a worker thread and the
+	// result comes back through onStartFinished().
+	startInFlight_ = true;
+	cancelStart_ = false;
+	startStop_->setText(tr("Stop"));
+	state_->setText(tr("Starting"));
+	state_->setToolTip(QString());
+	auto *starting_output = output_;
+	startThread_ = std::thread([this, starting_output] {
+		const bool started = obs_output_start(starting_output);
+		QMetaObject::invokeMethod(
+			this, [this, started] { onStartFinished(started); }, Qt::QueuedConnection);
+	});
+	syncSimpleView();
+}
+
+void SrtlaDock::onStartFinished(bool started)
+{
+	if (startThread_.joinable())
+		startThread_.join();
+	startInFlight_ = false;
+	if (cancelStart_) {
+		// The user pressed Stop while connecting.
+		cancelStart_ = false;
+		stopOutput();
+		syncSimpleView();
+		return;
+	}
+	if (!output_) {
+		syncSimpleView();
+		return;
+	}
+	if (!started || !obs_output_active(output_)) {
 		const char *error = obs_output_get_last_error(output_);
 		const QString detail = error && *error ? QString::fromUtf8(error) : tr("output start failed");
 		// A failed start must release the output and its encoder references.
 		// Keep the diagnostic visible after stopOutput resets the dock state.
 		stopOutput();
-		if (scheduleAutoRetry(detail))
+		if (scheduleAutoRetry(detail)) {
+			syncSimpleView();
 			return;
+		}
 		state_->setText(tr("Error: %1").arg(visible_text(detail)));
 		state_->setToolTip(visible_text(detail));
+		syncSimpleView();
 		return;
 	}
 	running_ = true;
 	startStop_->setText(tr("Stop"));
 	state_->setText(tr("Starting"));
+	syncSimpleView();
 }
 
 void SrtlaDock::refreshStatus()

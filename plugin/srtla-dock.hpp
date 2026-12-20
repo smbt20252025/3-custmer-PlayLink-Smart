@@ -5,6 +5,7 @@
 #include <QString>
 
 #include <array>
+#include <thread>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -57,6 +58,7 @@ private:
 	void showAdvancedPage();
 	void syncSimpleView();
 	bool scheduleAutoRetry(const QString &detail);
+	void onStartFinished(bool started);
 	void updateSimpleChart();
 	void loadProfile();
 	bool saveProfile();
@@ -108,6 +110,10 @@ private:
 	bool retryPending_ = false;
 	bool retrying_ = false;
 	bool wentLive_ = false;
+	// obs_output_start() waits for the server, so it runs on a worker thread.
+	std::thread startThread_;
+	bool startInFlight_ = false;
+	bool cancelStart_ = false;
 	std::unordered_map<std::string, bool> selected_;
 	struct obs_output *output_ = nullptr;
 	struct obs_data *settings_ = nullptr;
