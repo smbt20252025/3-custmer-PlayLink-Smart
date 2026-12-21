@@ -44,6 +44,7 @@
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QTimer>
+#include <cstdio>
 #include <QToolButton>
 #include <QMetaObject>
 #include <QVBoxLayout>
@@ -252,6 +253,74 @@ obs_encoder_t *create_custom_video_encoder(const QString &id, int bitrate_kbps)
 	if (encoder)
 		obs_encoder_set_video(encoder, obs_get_video());
 	return encoder;
+}
+
+// Builds video/audio encoders from OBS's own saved Output settings (Advanced
+// mode, "Streaming" tab): encoder id, its settings file (streamEncoder.json),
+// output rescale and the streaming audio track. OBS only creates its stream
+// output object the first time it streams, so obs_frontend_get_streaming_output()
+// can be null even though these settings exist.
+bool create_encoders_from_obs_streaming_settings(obs_encoder_t **video_out, obs_encoder_t **audio_out,
+						 int *audio_bitrate_kbps)
+{
+	config_t *config = obs_frontend_get_profile_config();
+	if (!config)
+		return false;
+	const char *mode = config_get_string(config, "Output", "Mode");
+	if (!mode || QString::fromUtf8(mode).compare(QStringLiteral("Advanced"), Qt::CaseInsensitive) != 0)
+		return false;
+	const char *video_id = config_get_string(config, "AdvOut", "Encoder");
+	if (!video_id || !*video_id)
+		return false;
+
+	obs_data_t *video_settings = nullptr;
+	if (char *profile_path = obs_frontend_get_current_profile_path()) {
+		const QByteArray file = (QString::fromUtf8(profile_path) + QStringLiteral("/streamEncoder.json")).toUtf8();
+		bfree(profile_path);
+		video_settings = obs_data_create_from_json_file_safe(file.constData(), "bak");
+	}
+	if (!video_settings)
+		video_settings = obs_encoder_defaults(video_id);
+	if (!video_settings)
+		video_settings = obs_data_create();
+	obs_encoder_t *video = obs_video_encoder_create(video_id, "playlink_obs_stream_video", video_settings, nullptr);
+	obs_data_release(video_settings);
+	if (!video)
+		return false;
+	obs_encoder_set_video(video, obs_get_video());
+	if (config_get_bool(config, "AdvOut", "Rescale")) {
+		unsigned width = 0;
+		unsigned height = 0;
+		const char *resolution = config_get_string(config, "AdvOut", "RescaleRes");
+		if (resolution && std::sscanf(resolution, "%ux%u", &width, &height) == 2 && width > 0 && height > 0)
+			obs_encoder_set_scaled_size(video, width, height);
+	}
+
+	obs_encoder_t *audio = nullptr;
+	int bitrate = 128;
+	const char *audio_id = config_get_string(config, "AdvOut", "AudioEncoder");
+	if (audio_id && *audio_id) {
+		int track = static_cast<int>(config_get_int(config, "AdvOut", "TrackIndex"));
+		if (track < 1 || track > 6)
+			track = 1;
+		const QByteArray key = QStringLiteral("Track%1Bitrate").arg(track).toUtf8();
+		const int configured = static_cast<int>(config_get_uint(config, "AdvOut", key.constData()));
+		if (configured > 0)
+			bitrate = configured;
+		obs_data_t *audio_settings = obs_data_create();
+		obs_data_set_int(audio_settings, "bitrate", bitrate);
+		audio = obs_audio_encoder_create(audio_id, "playlink_obs_stream_audio", audio_settings, track - 1, nullptr);
+		obs_data_release(audio_settings);
+		if (!audio) {
+			obs_encoder_release(video);
+			return false;
+		}
+		obs_encoder_set_audio(audio, obs_get_audio());
+	}
+	*video_out = video;
+	*audio_out = audio;
+	*audio_bitrate_kbps = bitrate;
+	return true;
 }
 
 obs_encoder_t *create_custom_audio_encoder(const QString &id, int bitrate_kbps)
@@ -1730,7 +1799,8 @@ void SrtlaDock::toggleOutput()
 		settings_ = obs_data_create();
 
 	const QString encoder_source = encoderSource_->currentData().toString();
-	const bool custom_encoder = encoder_source == QStringLiteral("custom");
+	bool custom_encoder = encoder_source == QStringLiteral("custom");
+	int audio_bitrate_kbps = 128;
 	obs_output_t *source_output = nullptr;
 	obs_encoder_t *video_encoder = nullptr;
 	obs_encoder_t *audio_encoder = nullptr;
@@ -1738,16 +1808,25 @@ void SrtlaDock::toggleOutput()
 	if (!custom_encoder) {
 		source_output = get_encoder_source_output(encoder_source);
 		if (!source_output) {
-			state_->setText(tr("Error: selected OBS output unavailable"));
-			return;
+			// OBS has not created its stream output yet (it only does so the
+			// first time it streams): build the same encoders from OBS's
+			// saved Output settings instead.
+			if (encoder_source == QStringLiteral("streaming") &&
+			    create_encoders_from_obs_streaming_settings(&video_encoder, &audio_encoder, &audio_bitrate_kbps)) {
+				custom_encoder = true; // dedicated encoders owned by this output
+			} else {
+				state_->setText(tr("Error: selected OBS output unavailable (use Advanced output mode or Custom)"));
+				return;
+			}
+		} else {
+			if (obs_output_active(source_output)) {
+				obs_output_release(source_output);
+				state_->setText(tr("Error: stop the selected OBS output first"));
+				return;
+			}
+			video_encoder = obs_output_get_video_encoder(source_output);
+			audio_encoder = obs_output_get_audio_encoder(source_output, 0);
 		}
-		if (obs_output_active(source_output)) {
-			obs_output_release(source_output);
-			state_->setText(tr("Error: stop the selected OBS output first"));
-			return;
-		}
-		video_encoder = obs_output_get_video_encoder(source_output);
-		audio_encoder = obs_output_get_audio_encoder(source_output, 0);
 	} else {
 		const QString video_id = customVideoEncoder_->currentData().toString();
 		if (video_id.isEmpty()) {
@@ -1809,7 +1888,7 @@ void SrtlaDock::toggleOutput()
 	obs_data_set_int(settings_, "bitrate", manualBitrate_->value());
 	obs_data_set_int(settings_, "min_bitrate", 500);
 	obs_data_set_int(settings_, "max_bitrate", maxBitrate_->value());
-	obs_data_set_int(settings_, "audio_bitrate", 128);
+	obs_data_set_int(settings_, "audio_bitrate", audio_bitrate_kbps);
 	obs_data_set_int(settings_, "latency_ms", latency_ms_);
 	obs_data_set_int(settings_, "pbkeylen", pbkeylen_);
 	obs_data_set_string(settings_, "scheduler", "enhanced");
