@@ -289,6 +289,24 @@ bool create_encoders_from_obs_streaming_settings(obs_encoder_t **video_out, obs_
 	return true;
 }
 
+// Arabic label for the per-adapter state column (unknown values are shown as received).
+QString link_state_label(const QString &state)
+{
+	if (state == QStringLiteral("Ready")) return QStringLiteral("\u062c\u0627\u0647\u0632"); // جاهز
+	if (state == QStringLiteral("Offline")) return QStringLiteral("\u063a\u064a\u0631 \u0645\u062a\u0635\u0644"); // غير متصل
+	if (state == QStringLiteral("Standby")) return QStringLiteral("\u0627\u062d\u062a\u064a\u0627\u0637\u064a"); // احتياطي
+	if (state == QStringLiteral("Live")) return QStringLiteral("\u0646\u0634\u0637"); // نشط
+	if (state == QStringLiteral("Stalled")) return QStringLiteral("\u0645\u062a\u0639\u062b\u0631"); // متعثر
+	if (state == QStringLiteral("Warming")) return QStringLiteral("\u0642\u064a\u062f \u0627\u0644\u062a\u0647\u064a\u0626\u0629"); // قيد التهيئة
+	if (state == QStringLiteral("Degraded")) return QStringLiteral("\u0636\u0639\u064a\u0641"); // ضعيف
+	if (state == QStringLiteral("Idle")) return QStringLiteral("\u062e\u0627\u0645\u0644"); // خامل
+	if (state == QStringLiteral("Connecting")) return QStringLiteral("\u062c\u0627\u0631\u064d \u0627\u0644\u0627\u062a\u0635\u0627\u0644"); // جارٍ الاتصال
+	if (state == QStringLiteral("Reconnecting")) return QStringLiteral("\u0625\u0639\u0627\u062f\u0629 \u0627\u0644\u0627\u062a\u0635\u0627\u0644"); // إعادة الاتصال
+	if (state == QStringLiteral("Starting")) return QStringLiteral("\u062c\u0627\u0631\u064d \u0627\u0644\u0628\u062f\u0621"); // جارٍ البدء
+	if (state == QStringLiteral("Error")) return QStringLiteral("\u062e\u0637\u0623"); // خطأ
+	return state;
+}
+
 } // namespace
 
 class SparklineWidget final : public QWidget {
@@ -822,7 +840,7 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 
 	links_ = new QTableWidget(this);
 	links_->setColumnCount(9);
-	links_->setHorizontalHeaderLabels({tr("Use"), tr("Adapter / IP"), tr("State"), tr("NAK score\n%"), tr("RTT\nms"), tr("NAK rate\n%"), tr("Offered\nMb/s"), tr("Delivered\nMb/s"), tr("CC target\nMb/s")});
+	links_->setHorizontalHeaderLabels({QStringLiteral("\u0627\u0633\u062a\u062e\u062f\u0627\u0645"), QStringLiteral("\u0627\u0644\u0645\u062d\u0648\u0644 / IP"), QStringLiteral("\u0627\u0644\u062d\u0627\u0644\u0629"), QStringLiteral("\u062f\u0631\u062c\u0629 NAK\n%"), QStringLiteral("\u0632\u0645\u0646 \u0627\u0644\u0627\u0633\u062a\u062c\u0627\u0628\u0629\n\u0645\u0644\u0644\u064a \u062b"), QStringLiteral("\u0645\u0639\u062f\u0644 NAK\n%"), QStringLiteral("\u0627\u0644\u0645\u0639\u0631\u0648\u0636\n\u0645\u064a\u063a\u0627\u0628\u062a/\u062b"), QStringLiteral("\u0627\u0644\u0645\u0633\u0644\u064e\u0651\u0645\n\u0645\u064a\u063a\u0627\u0628\u062a/\u062b"), QStringLiteral("\u0647\u062f\u0641 \u0627\u0644\u062a\u062d\u0643\u0645\n\u0645\u064a\u063a\u0627\u0628\u062a/\u062b")});
 	links_->horizontalHeaderItem(3)->setToolTip(tr("Network path quality score used by the link scheduler."));
 	links_->horizontalHeaderItem(5)->setToolTip(tr("Retransmission-request rate. Requests may be recovered; this is not final packet loss."));
 	links_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
@@ -1234,7 +1252,7 @@ void SrtlaDock::refreshAdapters()
 						historyTitleChanged = true;
 				}
 				if (auto *state = links_->item(row, 2))
-					state->setText(adapter.operational ? tr("Ready") : tr("Offline"));
+					state->setText(link_state_label(adapter.operational ? QStringLiteral("Ready") : QStringLiteral("Offline")));
 			}
 		}
 		if (visibilityChanged)
@@ -1262,7 +1280,7 @@ void SrtlaDock::refreshAdapters()
 			identity->setData(Qt::UserRole, QString::fromStdString(adapter.id));
 			identity->setToolTip(QString::fromStdString(adapter.label + " / " + adapter.address));
 			links_->setItem(row, 1, identity);
-			auto *state = new QTableWidgetItem(adapter.operational ? tr("Ready") : tr("Offline"));
+			auto *state = new QTableWidgetItem(link_state_label(adapter.operational ? QStringLiteral("Ready") : QStringLiteral("Offline")));
 			links_->setItem(row, 2, state);
 			auto &history = linkHistory_[adapter.id];
 			set_telemetry_cell(links_, row, 3, QStringLiteral("--"), history[0], {}, historyWindowSeconds_);
@@ -1862,7 +1880,7 @@ void SrtlaDock::refreshStatus()
 			auto *identity = links_->item(row, 1);
 			if (!identity || QString::number(static_cast<qulonglong>(srtla_output_link_id(identity->data(Qt::UserRole).toString().toUtf8().constData()))) != id)
 				continue;
-			links_->item(row, 2)->setText(link.value(QStringLiteral("state")).toString());
+			links_->item(row, 2)->setText(link_state_label(link.value(QStringLiteral("state")).toString()));
 			auto &history = linkHistory_[identity->data(Qt::UserRole).toString().toStdString()];
 			const auto quality = link.value(QStringLiteral("quality_percent")).toInt();
 			const auto rttMs = link.value(QStringLiteral("rtt_ms")).toInt();
