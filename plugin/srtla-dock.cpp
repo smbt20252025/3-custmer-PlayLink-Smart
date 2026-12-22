@@ -708,9 +708,15 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	overviewLayout_->setContentsMargins(0, 0, 0, 0);
 	overviewLayout_->setHorizontalSpacing(10);
 	overviewLayout_->setVerticalSpacing(2);
+	// Only ABR, Send queue and Video are shown (Arabic titles). The other three
+	// tiles stay created and updated (Live status uses "Active links") but hidden.
 	const std::array<QString, 6> metricNames = {
-		tr("ABR"), tr("RTT / latency"), tr("Send queue"),
-		tr("Video"), tr("Target"), tr("Active links")};
+		QStringLiteral("\u0627\u0644\u062a\u0643\u064a\u0641"),                                     // التكيف
+		tr("RTT / latency"),
+		QStringLiteral("\u0637\u0627\u0628\u0648\u0631 \u0627\u0644\u0625\u0631\u0633\u0627\u0644"), // طابور الإرسال
+		QStringLiteral("\u0641\u064a\u062f\u064a\u0648"),                                             // فيديو
+		tr("Target"), tr("Active links")};
+	const std::array<bool, 6> metricVisible = {true, false, true, true, false, false};
 	for (int index = 0; index < static_cast<int>(metricNames.size()); ++index) {
 		auto *tile = new QWidget(overview);
 		metricTiles_[static_cast<size_t>(index)] = tile;
@@ -719,8 +725,13 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 		tileLayout->setSpacing(0);
 		auto *title = new QLabel(metricNames[static_cast<size_t>(index)], tile);
 		QFont titleFont = title->font();
-		titleFont.setPointSize(std::max(8, titleFont.pointSize() - 1));
+		// Arabic glyphs render smaller than Latin ones at the same point size,
+		// so the Arabic titles keep the full size instead of the -1 reduction.
+		titleFont.setPointSize(metricVisible[static_cast<size_t>(index)] ? std::max(9, titleFont.pointSize())
+										   : std::max(8, titleFont.pointSize() - 1));
 		title->setFont(titleFont);
+		title->setLayoutDirection(Qt::LeftToRight);
+		tile->setVisible(metricVisible[static_cast<size_t>(index)]);
 		metricValues_[static_cast<size_t>(index)] = new QLabel(QStringLiteral("--"), tile);
 		QFont valueFont = metricValues_[static_cast<size_t>(index)]->font();
 		valueFont.setPointSize(valueFont.pointSize() + 1);
@@ -1304,13 +1315,21 @@ void SrtlaDock::arrangeOverview()
 {
 	if (!overviewLayout_)
 		return;
-	const int columns = width() >= 880 ? 6 : (width() >= 540 ? 3 : 2);
+	// Visible tiles: ABR (0), Send queue (2), Video (3). The rest stay hidden.
+	const int columns = 3;
+	int position = 0;
 	for (size_t index = 0; index < metricTiles_.size(); ++index) {
 		auto *tile = metricTiles_[index];
 		if (!tile)
 			continue;
 		overviewLayout_->removeWidget(tile);
-		overviewLayout_->addWidget(tile, static_cast<int>(index) / columns, static_cast<int>(index) % columns);
+		if (index == 1 || index == 4 || index == 5) {
+			tile->setVisible(false);
+			continue;
+		}
+		overviewLayout_->addWidget(tile, position / columns, position % columns);
+		tile->setVisible(true);
+		++position;
 	}
 	for (int column = 0; column < columns; ++column)
 		overviewLayout_->setColumnStretch(column, 1);
