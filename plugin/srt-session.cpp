@@ -304,7 +304,12 @@ bool SrtSession::start()
 			int latency = impl_->latency_ms;
 			if (!set_option(SRTO_LATENCY, &latency, sizeof(latency), "SRTO_LATENCY"))
 				return;
-			int connect_timeout = 3000;
+			// SRTLA must register its links (probe + REG1/REG2/REG3) before the
+			// receiver answers SRT handshake packets.  libsrt re-sends the
+			// handshake every 250 ms, so a generous timeout costs nothing when
+			// the receiver is up, while a short one (3 s) made the first attempt
+			// fail and then wait 1 s / 2 s / 5 s before retrying.
+			int connect_timeout = 8000;
 			if (!set_option(SRTO_CONNTIMEO, &connect_timeout, sizeof(connect_timeout), "SRTO_CONNTIMEO"))
 				return;
 			bool send_synchronous = false;

@@ -32,8 +32,9 @@ use crate::net::SourceIpBinder;
 use crate::net::UplinkBinder;
 use crate::sender::{
     ConnIoMap, ReaderHandle, RehomeGate, SequenceTracker, apply_connection_changes,
-    create_connections_from_ips, create_uplink_channel, drain_packet_queue, flush_all_batches,
-    handle_housekeeping, handle_srt_datagram, handle_uplink_packet, sync_readers,
+    create_connections_from_ips, create_uplink_channel, drain_packet_queue, drive_registration,
+    flush_all_batches, handle_housekeeping, handle_srt_datagram, handle_uplink_packet,
+    sync_readers,
 };
 use crate::stats::SharedStats;
 
@@ -305,6 +306,9 @@ async fn run_embedded(
     housekeeping.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut flush = time::interval(Duration::from_millis(15));
     flush.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    // Fast registration tick: only active until the first registration is done.
+    let mut reg_fast = time::interval(Duration::from_millis(100));
+    reg_fast.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
     loop {
         tokio::select! {
@@ -491,6 +495,10 @@ async fn run_embedded(
             }
             _ = flush.tick() => {
                 flush_all_batches(&mut connections, &conn_io, &mut sequence).await;
+            }
+            _ = reg_fast.tick(), if !reg.has_connected && !connections.is_empty() => {
+                drive_registration(&mut connections, &conn_io, &mut reg,
+                    srtla_core::utils::now_ms()).await;
             }
             else => break,
         }

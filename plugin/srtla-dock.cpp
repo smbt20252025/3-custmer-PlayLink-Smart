@@ -207,24 +207,6 @@ bool is_supported_audio_codec(const char *codec)
 	return codec && (strcmp(codec, "aac") == 0 || strcmp(codec, "opus") == 0);
 }
 
-void add_encoder_choices(QComboBox *combo, enum obs_encoder_type type)
-{
-	for (size_t index = 0;; ++index) {
-		const char *id = nullptr;
-		if (!obs_enum_encoder_types(index, &id))
-			break;
-		if (!id || obs_get_encoder_type(id) != type)
-			continue;
-		const char *codec = obs_get_encoder_codec(id);
-		if ((type == OBS_ENCODER_VIDEO && !is_supported_video_codec(codec)) ||
-		    (type == OBS_ENCODER_AUDIO && !is_supported_audio_codec(codec)))
-			continue;
-		const char *display_name = obs_encoder_get_display_name(id);
-		combo->addItem(QString::fromUtf8(display_name && *display_name ? display_name : id),
-			QString::fromUtf8(id));
-	}
-}
-
 void select_combo_data(QComboBox *combo, const QString &value)
 {
 	if (!value.isEmpty()) {
@@ -234,25 +216,9 @@ void select_combo_data(QComboBox *combo, const QString &value)
 	}
 }
 
-obs_output_t *get_encoder_source_output(const QString &source)
+obs_output_t *get_encoder_source_output(const QString &)
 {
-	if (source == QStringLiteral("recording"))
-		return obs_frontend_get_recording_output();
 	return obs_frontend_get_streaming_output();
-}
-
-obs_encoder_t *create_custom_video_encoder(const QString &id, int bitrate_kbps)
-{
-	const QByteArray encoder_id = id.toUtf8();
-	obs_data_t *settings = obs_encoder_defaults(encoder_id.constData());
-	if (!settings)
-		settings = obs_data_create();
-	obs_data_set_int(settings, "bitrate", bitrate_kbps);
-	obs_encoder_t *encoder = obs_video_encoder_create(encoder_id.constData(), "srtla_custom_video", settings, nullptr);
-	obs_data_release(settings);
-	if (encoder)
-		obs_encoder_set_video(encoder, obs_get_video());
-	return encoder;
 }
 
 // Builds video/audio encoders from OBS's own saved Output settings (Advanced
@@ -321,20 +287,6 @@ bool create_encoders_from_obs_streaming_settings(obs_encoder_t **video_out, obs_
 	*audio_out = audio;
 	*audio_bitrate_kbps = bitrate;
 	return true;
-}
-
-obs_encoder_t *create_custom_audio_encoder(const QString &id, int bitrate_kbps)
-{
-	const QByteArray encoder_id = id.toUtf8();
-	obs_data_t *settings = obs_encoder_defaults(encoder_id.constData());
-	if (!settings)
-		settings = obs_data_create();
-	obs_data_set_int(settings, "bitrate", bitrate_kbps);
-	obs_encoder_t *encoder = obs_audio_encoder_create(encoder_id.constData(), "srtla_custom_audio", settings, 0, nullptr);
-	obs_data_release(settings);
-	if (encoder)
-		obs_encoder_set_audio(encoder, obs_get_audio());
-	return encoder;
 }
 
 } // namespace
@@ -829,19 +781,9 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	settingsGrid->setVerticalSpacing(4);
 	encoderSource_ = new QComboBox(encoderBox);
 	encoderSource_->addItem(tr("Streaming"), QStringLiteral("streaming"));
-	encoderSource_->addItem(tr("Recording"), QStringLiteral("recording"));
-	encoderSource_->addItem(tr("Custom"), QStringLiteral("custom"));
-	customVideoEncoder_ = new QComboBox(encoderBox);
-	add_encoder_choices(customVideoEncoder_, OBS_ENCODER_VIDEO);
-	customAudioEncoder_ = new QComboBox(encoderBox);
-	add_encoder_choices(customAudioEncoder_, OBS_ENCODER_AUDIO);
 	loadProfile();
 	settingsGrid->addWidget(new QLabel(tr("Encoder source"), encoderBox), 0, 0);
 	settingsGrid->addWidget(encoderSource_, 0, 1);
-	settingsGrid->addWidget(new QLabel(tr("Custom video encoder"), encoderBox), 1, 0);
-	settingsGrid->addWidget(customVideoEncoder_, 1, 1);
-	settingsGrid->addWidget(new QLabel(tr("Custom audio encoder"), encoderBox), 2, 0);
-	settingsGrid->addWidget(customAudioEncoder_, 2, 1);
 	settingsGrid->setColumnStretch(1, 1);
 	encoderBox->setVisible(false);
 	connect(encoderToggle, &QToolButton::toggled, this, [encoderToggle, encoderBox](bool open) {
@@ -913,90 +855,6 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	});
 	layout->addWidget(links_);
 
-	auto *historyPanel = new QFrame(this);
-	historyPanel->setFrameShape(QFrame::StyledPanel);
-	historyPanel_ = historyPanel;
-	auto *historyLayout = new QVBoxLayout(historyPanel);
-	historyLayout->setContentsMargins(8, 6, 8, 6);
-	historyLayout->setSpacing(4);
-	auto *historyHeader = new QHBoxLayout();
-	historyHeader->setContentsMargins(0, 0, 0, 0);
-	historyTitle_ = new QLabel(tr("Link history"), historyPanel);
-	QFont historyTitleFont = historyTitle_->font();
-	historyTitleFont.setWeight(QFont::DemiBold);
-	historyTitle_->setFont(historyTitleFont);
-	historyHeader->addWidget(historyTitle_);
-	historyHeader->addStretch(1);
-	historyRange_ = new QComboBox(historyPanel);
-	historyRange_->addItem(tr("1 min"), 60);
-	historyRange_->addItem(tr("5 min"), 300);
-	historyRange_->addItem(tr("15 min"), 900);
-	historyRange_->setToolTip(tr("History window for the overview and selected adapter"));
-	historyHeader->addWidget(historyRange_);
-	historyCollapse_ = new QToolButton(historyPanel);
-	historyCollapse_->setText(tr("Hide history"));
-	historyCollapse_->setCheckable(true);
-	historyCollapse_->setChecked(true);
-	historyHeader->addWidget(historyCollapse_);
-	historyLayout->addLayout(historyHeader);
-	auto *historyBody = new QWidget(historyPanel);
-	auto *historyBodyLayout = new QVBoxLayout(historyBody);
-	historyBodyLayout->setContentsMargins(0, 0, 0, 0);
-	historyBodyLayout->setSpacing(4);
-	auto *legend = new QHBoxLayout();
-	legend->setContentsMargins(0, 0, 0, 0);
-	legend->setDirection(QBoxLayout::RightToLeft);
-	const auto addLegendItem = [legend, historyPanel](const QString &name, const QColor &color, Qt::PenStyle style) {
-		auto *swatch = new QLabel(style == Qt::DashLine ? QStringLiteral("┄┄") : QStringLiteral("━━"), historyPanel);
-		swatch->setStyleSheet(QStringLiteral("color: %1; font-weight: 600;").arg(color.name()));
-		legend->addWidget(swatch);
-		legend->addWidget(new QLabel(name, historyPanel));
-	};
-	addLegendItem(QStringLiteral("\u0627\u0644\u0645\u0639\u0631\u0648\u0636"), QColor(184, 196, 216), Qt::SolidLine);
-	addLegendItem(QStringLiteral("\u0627\u0644\u0645\u064f\u0633\u0644\u064e\u0651\u0645"), QColor(111, 199, 164), Qt::SolidLine);
-	addLegendItem(QStringLiteral("\u0647\u062f\u0641 \u0627\u0644\u062a\u062d\u0643\u0645"), QColor(225, 173, 82), Qt::DashLine);
-	legend->addWidget(new QLabel(QStringLiteral("\u0645\u064a\u063a\u0627\u0628\u062a/\u062b \u00b7 \u0645\u0642\u064a\u0627\u0633 \u0645\u0634\u062a\u0631\u0643"), historyPanel));
-	legend->addStretch(1);
-	historyBodyLayout->addLayout(legend);
-	auto *chartGrid = new QGridLayout();
-	chartGrid->setContentsMargins(0, 0, 0, 0);
-	chartGrid->setHorizontalSpacing(12);
-	chartGrid->setVerticalSpacing(4);
-	const std::array<QString, 3> chartTitles = {QStringLiteral("\u0627\u0644\u0645\u0639\u0631\u0648\u0636 \u0648\u0627\u0644\u0645\u064f\u0633\u0644\u064e\u0651\u0645 \u0648\u0647\u062f\u0641 \u0627\u0644\u062a\u062d\u0643\u0645 \u0628\u0627\u0644\u0627\u0632\u062f\u062d\u0627\u0645"), tr("RTT · ms"), tr("NAK rate · %")};
-	for (size_t index = 0; index < historyCharts_.size(); ++index) {
-		auto *container = new QWidget(historyBody);
-		auto *chartLayout = new QVBoxLayout(container);
-		chartLayout->setContentsMargins(0, 0, 0, 0);
-		chartLayout->setSpacing(1);
-		auto *title = new QLabel(chartTitles[index], container);
-		if (index == 0)
-			title->setLayoutDirection(Qt::RightToLeft);
-		chartLayout->addWidget(title);
-		historyCharts_[index] = new HistoryChartWidget(container);
-		historyCharts_[index]->setMinimumHeight(index == 0 ? 124 : 96);
-		chartLayout->addWidget(historyCharts_[index], 1);
-		// RTT and NAK-rate charts are hidden in PlayLink Smart (data is still collected).
-		if (index != 0)
-			container->setVisible(false);
-		chartGrid->addWidget(container, index == 0 ? 0 : 1, index == 0 ? 0 : static_cast<int>(index - 1),
-			index == 0 ? 1 : 1, index == 0 ? 2 : 1);
-	}
-	chartGrid->setColumnStretch(0, 1);
-	chartGrid->setColumnStretch(1, 1);
-	historyBodyLayout->addLayout(chartGrid, 1);
-	historyNow_ = new QLabel(tr("No history yet · start output to collect link telemetry"), historyBody);
-	historyBodyLayout->addWidget(historyNow_);
-	historyLayout->addWidget(historyBody, 1);
-	connect(historyRange_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
-		historyWindowSeconds_ = historyRange_->itemData(index).toInt();
-		updateOverviewSparklines();
-		updateHistoryPanel();
-	});
-	connect(historyCollapse_, &QToolButton::toggled, this, [this, historyBody](bool expanded) {
-		historyBody->setVisible(expanded);
-		historyCollapse_->setText(expanded ? tr("Hide history") : tr("Show history"));
-	});
-	layout->addWidget(historyPanel_);
 	layout->addStretch(1);
 	updateHistoryPanel();
 
@@ -1056,15 +914,7 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 		if (settings_)
 			obs_data_set_int(settings_, "max_bitrate", bitrate_kbps);
 	});
-	connect(encoderSource_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
-		const bool custom = encoderSource_->currentData().toString() == QStringLiteral("custom");
-		customVideoEncoder_->setEnabled(custom);
-		customAudioEncoder_->setEnabled(custom);
-	});
 	manualBitrate_->setEnabled(!autoBitrate_->isChecked());
-	const bool custom = encoderSource_->currentData().toString() == QStringLiteral("custom");
-	customVideoEncoder_->setEnabled(custom);
-	customAudioEncoder_->setEnabled(custom);
 	timer_ = new QTimer(this);
 	timer_->setInterval(1000);
 	connect(timer_, &QTimer::timeout, this, [this] {
@@ -1224,8 +1074,6 @@ void SrtlaDock::loadProfile()
 	latency_ms_ = PLAYLINK_LATENCY_MS;
 	pbkeylen_ = PLAYLINK_PBKEYLEN;
 	select_combo_data(encoderSource_, profile_string("EncoderSource", QStringLiteral("streaming")));
-	select_combo_data(customVideoEncoder_, profile_string("CustomVideoEncoder"));
-	select_combo_data(customAudioEncoder_, profile_string("CustomAudioEncoder"));
 	autoBitrate_->setChecked(profile_bool("AutoBitrate", true));
 	manualBitrate_->setValue(profile_int("Bitrate", 1500));
 	int maximum_bitrate = profile_int("MaxBitrate", 6000);
@@ -1259,8 +1107,6 @@ bool SrtlaDock::saveProfile()
 	config_set_int(config, config_section, "LatencyMs", latency_ms_);
 	config_set_int(config, config_section, "Pbkeylen", pbkeylen_);
 	config_set_string(config, config_section, "EncoderSource", encoderSource_->currentData().toString().toUtf8().constData());
-	config_set_string(config, config_section, "CustomVideoEncoder", customVideoEncoder_->currentData().toString().toUtf8().constData());
-	config_set_string(config, config_section, "CustomAudioEncoder", customAudioEncoder_->currentData().toString().toUtf8().constData());
 	config_set_bool(config, config_section, "AutoBitrate", autoBitrate_->isChecked());
 	config_set_int(config, config_section, "Bitrate", manualBitrate_->value());
 	config_set_int(config, config_section, "MaxBitrate", maxBitrate_->value());
@@ -1799,7 +1645,7 @@ void SrtlaDock::toggleOutput()
 		settings_ = obs_data_create();
 
 	const QString encoder_source = encoderSource_->currentData().toString();
-	bool custom_encoder = encoder_source == QStringLiteral("custom");
+	bool custom_encoder = false; // true only for dedicated encoders built from OBS settings
 	int audio_bitrate_kbps = 128;
 	obs_output_t *source_output = nullptr;
 	obs_encoder_t *video_encoder = nullptr;
@@ -1815,7 +1661,7 @@ void SrtlaDock::toggleOutput()
 			    create_encoders_from_obs_streaming_settings(&video_encoder, &audio_encoder, &audio_bitrate_kbps)) {
 				custom_encoder = true; // dedicated encoders owned by this output
 			} else {
-				state_->setText(tr("Error: selected OBS output unavailable (use Advanced output mode or Custom)"));
+				state_->setText(tr("Error: selected OBS output unavailable (use Advanced output mode)"));
 				return;
 			}
 		} else {
@@ -1826,25 +1672,6 @@ void SrtlaDock::toggleOutput()
 			}
 			video_encoder = obs_output_get_video_encoder(source_output);
 			audio_encoder = obs_output_get_audio_encoder(source_output, 0);
-		}
-	} else {
-		const QString video_id = customVideoEncoder_->currentData().toString();
-		if (video_id.isEmpty()) {
-			state_->setText(tr("Error: no custom video encoder available"));
-			return;
-		}
-		video_encoder = create_custom_video_encoder(video_id, manualBitrate_->value());
-		if (!video_encoder) {
-			state_->setText(tr("Error: custom video encoder could not be created"));
-			return;
-		}
-		const QString audio_id = customAudioEncoder_->currentData().toString();
-		if (!audio_id.isEmpty())
-			audio_encoder = create_custom_audio_encoder(audio_id, 128);
-		if (!audio_id.isEmpty() && !audio_encoder) {
-			obs_encoder_release(video_encoder);
-			state_->setText(tr("Error: custom audio encoder could not be created"));
-			return;
 		}
 	}
 

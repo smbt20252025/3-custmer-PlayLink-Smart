@@ -71,8 +71,6 @@ private:
 	QPushButton *advancedButton_ = nullptr;
 	QPushButton *backButton_ = nullptr;
 	QComboBox *encoderSource_ = nullptr;
-	QComboBox *customVideoEncoder_ = nullptr;
-	QComboBox *customAudioEncoder_ = nullptr;
 	QCheckBox *autoBitrate_ = nullptr;
 	QSpinBox *manualBitrate_ = nullptr;
 	QSpinBox *maxBitrate_ = nullptr;

@@ -22,7 +22,7 @@ pub use connections::{
 };
 // Re-export public items used by tests
 #[allow(unused_imports)]
-pub use housekeeping::{GLOBAL_TIMEOUT_MS, handle_housekeeping};
+pub use housekeeping::{GLOBAL_TIMEOUT_MS, drive_registration, handle_housekeeping};
 use packet_handler::handle_srt_packet;
 // Re-exported for the NAK-attribution conformance tests so they drive the real
 // production path rather than a mirrored copy.

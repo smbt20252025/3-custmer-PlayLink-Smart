@@ -6,6 +6,12 @@ use super::SrtlaRegistrationManager;
 use crate::connection::SrtlaConnection;
 use crate::utils::now_ms;
 
+/// Once at least one uplink has answered its probe, wait only this long (counted
+/// from the moment the probes were sent) for the other uplinks, then go ahead
+/// and register.  Previously the sender always waited for *every* uplink or the
+/// full 2 s timeout, so a single dead/virtual adapter delayed every start by 2 s.
+const PROBE_EARLY_COMPLETE_MS: u64 = 300;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ProbingState {
     NotStarted,
@@ -95,8 +101,17 @@ impl SrtlaRegistrationManager {
         let now = now_ms();
         let all_responded = self.probe_results.iter().all(|r| r.rtt_ms.is_some());
         let timed_out = now >= self.pending_timeout_at_ms;
+        let any_responded = self.probe_results.iter().any(|r| r.rtt_ms.is_some());
+        let earliest_sent = self
+            .probe_results
+            .iter()
+            .map(|r| r.probe_sent_ms)
+            .min()
+            .unwrap_or(now);
+        let early_ready =
+            any_responded && now.saturating_sub(earliest_sent) >= PROBE_EARLY_COMPLETE_MS;
 
-        if all_responded || timed_out {
+        if all_responded || timed_out || early_ready {
             let responded_count = self
                 .probe_results
                 .iter()
@@ -106,6 +121,12 @@ impl SrtlaRegistrationManager {
             if timed_out {
                 info!(
                     "Probe timeout reached - {} of {} connections responded",
+                    responded_count,
+                    self.probe_results.len()
+                );
+            } else if !all_responded {
+                info!(
+                    "Probe grace elapsed - {} of {} connections responded, continuing",
                     responded_count,
                     self.probe_results.len()
                 );

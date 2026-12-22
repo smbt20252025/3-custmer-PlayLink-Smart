@@ -13,6 +13,56 @@ use super::uplink::{ConnIoMap, ConnectionId, ReaderHandle, UplinkPacket, restart
 
 pub const GLOBAL_TIMEOUT_MS: u64 = 10_000;
 
+/// Registration-only fast path.
+///
+/// The regular housekeeping tick runs once per second, and the whole SRTLA
+/// registration state machine (probe completion -> REG1 -> REG2 broadcast) used
+/// to advance only on that tick, so a start needed 2-4 s even on a perfect
+/// network.  The embedded sender calls this every 100 ms until the first
+/// registration finished.  It is idempotent and purely time based: it contains
+/// exactly the registration part of [`handle_housekeeping`] and nothing else.
+pub async fn drive_registration(
+    connections: &mut [SrtlaConnection],
+    conn_io: &ConnIoMap,
+    reg: &mut SrtlaRegistrationManager,
+    now_ms: u64,
+) {
+    let _ = reg.clear_pending_if_timed_out(now_ms);
+
+    if reg.is_probing() {
+        reg.check_probing_complete();
+        if !reg.is_probing()
+            && let Some(idx) = reg.get_selected_connection_idx()
+            && let Some(conn) = connections.get_mut(idx)
+        {
+            conn.reconnection.startup_grace_deadline_ms = now_ms + STARTUP_GRACE_MS;
+        }
+    }
+
+    reg.update_active_connections(connections);
+
+    let sends = reg.reg_driver_pending_sends(connections.len(), now_ms);
+    if let Some((idx, pkt)) = sends.reg1
+        && let Some(conn) = connections.get_mut(idx)
+        && let Some(io) = conn_io.get(&conn.conn_id)
+    {
+        match io.socket.send(&pkt).await {
+            Ok(_) => conn.note_sent(now_ms),
+            Err(e) => warn!("Failed to send REG1 to uplink #{idx}: {e:?}"),
+        }
+    }
+    if let Some(pkt) = sends.broadcast_reg2 {
+        for (i, conn) in connections.iter_mut().enumerate() {
+            if let Some(io) = conn_io.get(&conn.conn_id)
+                && io.socket.send(&pkt).await.is_ok()
+            {
+                conn.note_sent(now_ms);
+                debug!("REG2 → uplink #{i} sent");
+            }
+        }
+    }
+}
+
 /// Handle periodic housekeeping tasks.
 ///
 /// With the ring buffer sequence tracker, we no longer need periodic cleanup
