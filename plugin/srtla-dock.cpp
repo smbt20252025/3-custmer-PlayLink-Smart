@@ -601,15 +601,16 @@ void set_telemetry_cell(QTableWidget *table, int row, int column, const QString 
 										 windowSeconds, link_sparkline_color(column));
 }
 
+// ABR state shown under the "التكيف" tile (Arabic).
 QString abr_sparkline_label(const QString &state)
 {
-	if (state == QStringLiteral("Increasing")) return QStringLiteral("Increasing");
-	if (state == QStringLiteral("Light congestion")) return QStringLiteral("Light");
-	if (state == QStringLiteral("Heavy congestion")) return QStringLiteral("Heavy");
-	if (state == QStringLiteral("Severe congestion")) return QStringLiteral("Severe");
-	if (state == QStringLiteral("Disconnected")) return QStringLiteral("Disconnected");
-	if (state == QStringLiteral("Waiting for SRT feedback")) return QStringLiteral("Waiting");
-	return QStringLiteral("Stable");
+	if (state == QStringLiteral("Increasing")) return QStringLiteral("\u0632\u064a\u0627\u062f\u0629"); // زيادة
+	if (state == QStringLiteral("Light congestion")) return QStringLiteral("\u062e\u0641\u064a\u0641"); // خفيف
+	if (state == QStringLiteral("Heavy congestion")) return QStringLiteral("\u0645\u0631\u062a\u0641\u0639"); // مرتفع
+	if (state == QStringLiteral("Severe congestion")) return QStringLiteral("\u0634\u062f\u064a\u062f"); // شديد
+	if (state == QStringLiteral("Disconnected")) return QStringLiteral("\u063a\u064a\u0631 \u0645\u062a\u0635\u0644"); // غير متصل
+	if (state == QStringLiteral("Waiting for SRT feedback")) return QStringLiteral("\u0627\u0646\u062a\u0638\u0627\u0631"); // انتظار
+	return QStringLiteral("\u0645\u0633\u062a\u0642\u0631"); // مستقر (Stable)
 }
 
 double abr_sparkline_level(const QString &state)
