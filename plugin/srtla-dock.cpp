@@ -788,38 +788,14 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	bitrateRow->addWidget(maxBitrate_, 1);
 	layout->addLayout(bitrateRow);
 
-	// The encoder settings stay collapsed until the arrow is clicked.
-	auto *encoderToggle = new QToolButton(advancedPage);
-	encoderToggle->setText(tr("Encoder"));
-	encoderToggle->setToolTip(tr("Show or hide the encoder settings"));
-	encoderToggle->setCheckable(true);
-	encoderToggle->setChecked(false);
-	encoderToggle->setArrowType(Qt::RightArrow);
-	encoderToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-	encoderToggle->setAutoRaise(true);
-	encoderToggle->setCursor(Qt::PointingHandCursor);
-	QFont encoderTitleFont = encoderToggle->font();
-	encoderTitleFont.setWeight(QFont::DemiBold);
-	encoderToggle->setFont(encoderTitleFont);
-	layout->addWidget(encoderToggle, 0, Qt::AlignLeft);
-
+	// The Encoder section is not shown: only "Streaming" is supported, so there is
+	// nothing to change. The combo box still exists (hidden, outside the layout)
+	// because profile load/save and toggleOutput() read it.
 	auto *encoderBox = new QWidget(advancedPage);
-	auto *settingsGrid = new QGridLayout(encoderBox);
-	settingsGrid->setContentsMargins(0, 0, 0, 2);
-	settingsGrid->setHorizontalSpacing(8);
-	settingsGrid->setVerticalSpacing(4);
+	encoderBox->setVisible(false);
 	encoderSource_ = new QComboBox(encoderBox);
 	encoderSource_->addItem(tr("Streaming"), QStringLiteral("streaming"));
 	loadProfile();
-	settingsGrid->addWidget(new QLabel(tr("Encoder source"), encoderBox), 0, 0);
-	settingsGrid->addWidget(encoderSource_, 0, 1);
-	settingsGrid->setColumnStretch(1, 1);
-	encoderBox->setVisible(false);
-	connect(encoderToggle, &QToolButton::toggled, this, [encoderToggle, encoderBox](bool open) {
-		encoderBox->setVisible(open);
-		encoderToggle->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
-	});
-	layout->addWidget(encoderBox);
 
 	auto *adapterHeader = new QHBoxLayout();
 	adapterHeader->setContentsMargins(0, 0, 0, 0);
