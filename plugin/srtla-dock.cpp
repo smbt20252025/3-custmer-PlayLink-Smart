@@ -10,6 +10,8 @@
 #include <util/config-file.h>
 
 #include <QCheckBox>
+#include <QCloseEvent>
+#include <QEvent>
 #include <QInputDialog>
 #include <QIcon>
 #include <QPixmap>
@@ -685,6 +687,31 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	simpleControls->addWidget(advancedButton_, 0, Qt::AlignVCenter);
 	simpleLayout->addLayout(simpleControls);
 
+	// Legend and caption above the chart (moved here from the advanced page).
+	auto *simpleLegend = new QHBoxLayout();
+	simpleLegend->setContentsMargins(0, 0, 0, 0);
+	simpleLegend->setDirection(QBoxLayout::RightToLeft);
+	simpleLegend->addStretch(1);
+	const auto addSimpleLegendItem = [simpleLegend, simplePage](const QString &name, const QColor &color,
+								    Qt::PenStyle style) {
+		auto *swatch = new QLabel(style == Qt::DashLine ? QStringLiteral("\u2504\u2504")
+								: QStringLiteral("\u2501\u2501"),
+					  simplePage);
+		swatch->setStyleSheet(QStringLiteral("color: %1; font-weight: 600;").arg(color.name()));
+		simpleLegend->addWidget(swatch);
+		simpleLegend->addWidget(new QLabel(name, simplePage));
+	};
+	addSimpleLegendItem(QStringLiteral("\u0627\u0644\u0645\u0639\u0631\u0648\u0636"), QColor(184, 196, 216), Qt::SolidLine); // المعروض
+	addSimpleLegendItem(QStringLiteral("\u0627\u0644\u0645\u064f\u0633\u0644\u064e\u0651\u0645"), QColor(111, 199, 164), Qt::SolidLine); // المسلّم
+	addSimpleLegendItem(QStringLiteral("\u0647\u062f\u0641 \u0627\u0644\u062a\u062d\u0643\u0645"), QColor(225, 173, 82), Qt::DashLine); // هدف التحكم
+	simpleLegend->addWidget(new QLabel(QStringLiteral("\u0645\u064a\u063a\u0627\u0628\u062a/\u062b \u00b7 \u0645\u0642\u064a\u0627\u0633 \u0645\u0634\u062a\u0631\u0643"), simplePage)); // ميغابت/ث · مقياس مشترك
+	simpleLegend->addStretch(1);
+	simpleLayout->addLayout(simpleLegend);
+	auto *simpleCaption = new QLabel(QStringLiteral("\u0627\u0644\u0645\u0639\u0631\u0648\u0636 \u0648\u0627\u0644\u0645\u064f\u0633\u0644\u064e\u0651\u0645 \u0648\u0647\u062f\u0641 \u0627\u0644\u062a\u062d\u0643\u0645 \u0628\u0627\u0644\u0627\u0632\u062f\u062d\u0627\u0645"), simplePage); // المعروض والمُسلّم وهدف التحكم بالازدحام
+	simpleCaption->setAlignment(Qt::AlignCenter);
+	simpleCaption->setLayoutDirection(Qt::RightToLeft);
+	simpleLayout->addWidget(simpleCaption);
+
 	// Total throughput chart (all networks combined) for the simple page.
 	simpleChart_ = new HistoryChartWidget(simplePage);
 	simpleChart_->setMinimumHeight(70);
@@ -790,9 +817,12 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	maxBitrate_->setValue(6000);
 	maxBitrate_->setSingleStep(50);
 	maxBitrate_->setSuffix(tr(" kb/s max"));
-	bitrateRow->addWidget(autoBitrate_);
-	bitrateRow->addWidget(videoBitrateLabel);
-	bitrateRow->addWidget(manualBitrate_, 1);
+	// Auto bitrate is the only mode: the checkbox, the fixed "Video bitrate" label
+	// and the manual field are kept as hidden helpers (profile/websocket code reads
+	// them) and only the maximum bitrate is shown.
+	autoBitrate_->setVisible(false);
+	videoBitrateLabel->setVisible(false);
+	manualBitrate_->setVisible(false);
 	bitrateRow->addWidget(maxBitrate_, 1);
 	layout->addLayout(bitrateRow);
 
@@ -939,6 +969,10 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	syncSimpleView();
 	updateSimpleChart();
 	timer_->start();
+	// Ask for confirmation when OBS is closed while the PlayLink stream is active,
+	// like OBS itself does for its own streams.
+	if (auto *mainWindow = static_cast<QWidget *>(obs_frontend_get_main_window()))
+		mainWindow->installEventFilter(this);
 }
 
 SrtlaDock::~SrtlaDock()
@@ -951,6 +985,43 @@ SrtlaDock::~SrtlaDock()
 		obs_output_release(output_);
 	if (settings_)
 		obs_data_release(settings_);
+}
+
+bool SrtlaDock::eventFilter(QObject *watched, QEvent *event)
+{
+	auto *mainWindow = static_cast<QWidget *>(obs_frontend_get_main_window());
+	if (event->type() == QEvent::Close && mainWindow && watched == mainWindow &&
+	    (running_ || startInFlight_) && !cancelStart_ && !exitConfirmed_) {
+		if (exitDialogOpen_) {
+			event->ignore();
+			return true;
+		}
+		// Same setting and same message OBS uses for its own streams.
+		bool confirm = true;
+		if (auto *config = obs_frontend_get_user_config()) {
+			if (config_has_user_value(config, "General", "ConfirmOnExit"))
+				confirm = config_get_bool(config, "General", "ConfirmOnExit");
+		}
+		if (confirm && mainWindow->isVisible()) {
+			const QString locale = QString::fromUtf8(obs_get_locale());
+			const bool arabic = locale.startsWith(QStringLiteral("ar"), Qt::CaseInsensitive);
+			const QString title = arabic ? QStringLiteral("\u0627\u0644\u062e\u0631\u0648\u062c \u0645\u0646 OBS\u061f") : QStringLiteral("Exit OBS?");
+			const QString text = arabic ? QStringLiteral("OBS \u0646\u0634\u0637 \u062d\u0627\u0644\u064a\u064b\u0627. \u0633\u064a\u062a\u0645 \u0625\u064a\u0642\u0627\u0641 \u062c\u0645\u064a\u0639 \u0639\u0645\u0644\u064a\u0627\u062a \u0627\u0644\u0628\u062b \u0648\u0627\u0644\u062a\u0633\u062c\u064a\u0644. \u0647\u0644 \u0623\u0646\u062a \u0645\u062a\u0623\u0643\u062f \u0623\u0646\u0643 \u062a\u0631\u064a\u062f \u0627\u0644\u062e\u0631\u0648\u062c\u061f")
+						    : QStringLiteral("OBS is currently active. All streams and recordings will be shut down. Are you sure you want to exit?");
+			exitDialogOpen_ = true;
+			const auto answer = QMessageBox::question(mainWindow, title, text,
+								  QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+			exitDialogOpen_ = false;
+			if (answer != QMessageBox::Yes) {
+				event->ignore();
+				return true;
+			}
+			// Do not ask again while this exit is in progress.
+			exitConfirmed_ = true;
+			QTimer::singleShot(10000, this, [this] { exitConfirmed_ = false; });
+		}
+	}
+	return QWidget::eventFilter(watched, event);
 }
 
 QByteArray SrtlaDock::websocketStatusJson()
@@ -1040,6 +1111,10 @@ bool SrtlaDock::websocketSetLinkEnabled(std::uint64_t linkId, bool enabled, QStr
 
 bool SrtlaDock::websocketSetBitrateControl(bool automatic, int manualBitrateKbps, QString &error)
 {
+	if (!automatic) {
+		error = tr("Manual bitrate is disabled; auto bitrate is always on.");
+		return false;
+	}
 	if (manualBitrateKbps < manualBitrate_->minimum() || manualBitrateKbps > manualBitrate_->maximum()) {
 		error = tr("Manual bitrate must be between %1 and %2 kb/s.")
 			.arg(manualBitrate_->minimum()).arg(manualBitrate_->maximum());
@@ -1087,7 +1162,7 @@ void SrtlaDock::loadProfile()
 	latency_ms_ = PLAYLINK_LATENCY_MS;
 	pbkeylen_ = PLAYLINK_PBKEYLEN;
 	select_combo_data(encoderSource_, profile_string("EncoderSource", QStringLiteral("streaming")));
-	autoBitrate_->setChecked(profile_bool("AutoBitrate", true));
+	autoBitrate_->setChecked(true); // auto bitrate is always on
 	manualBitrate_->setValue(profile_int("Bitrate", 1500));
 	int maximum_bitrate = profile_int("MaxBitrate", 6000);
 	if (maximum_bitrate == 100000)

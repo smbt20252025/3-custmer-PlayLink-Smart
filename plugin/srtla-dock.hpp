@@ -14,6 +14,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QEvent;
 class QGridLayout;
 class QLabel;
 class QLineEdit;
@@ -45,6 +46,7 @@ public:
 
 protected:
 	void resizeEvent(QResizeEvent *event) override;
+	bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
 	void toggleOutput();
@@ -112,6 +114,9 @@ private:
 	std::thread startThread_;
 	bool startInFlight_ = false;
 	bool cancelStart_ = false;
+	// Exit confirmation while streaming (see eventFilter).
+	bool exitDialogOpen_ = false;
+	bool exitConfirmed_ = false;
 	std::unordered_map<std::string, bool> selected_;
 	struct obs_output *output_ = nullptr;
 	struct obs_data *settings_ = nullptr;
