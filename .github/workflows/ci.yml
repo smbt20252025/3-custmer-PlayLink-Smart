@@ -471,6 +471,9 @@ jobs:
   windows-installer:
     name: Windows installer (.exe)
     needs: native-plugin
+    # Build the installer even when other native-plugin matrix jobs (e.g. macOS) fail;
+    # the payload step below still fails if the Windows packages are missing.
+    if: ${{ !cancelled() }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
