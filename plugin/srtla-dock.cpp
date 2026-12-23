@@ -716,7 +716,7 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	statusBar->setContentsMargins(0, 0, 0, 0);
 	statusBar->addWidget(backButton_);
 	statusBar->addWidget(state_);
-	overviewTitle_ = new QLabel(QStringLiteral("\u0625\u062d\u0635\u0627\u0626\u064a\u0627\u062a \u0627\u0644\u0645\u062e\u0631\u062c \u062e\u0644\u0627\u0644 \u062f\u0642\u064a\u0642\u0629"), overview); // إحصائيات المخرج خلال دقيقة
+	overviewTitle_ = new QLabel(QStringLiteral("\u0625\u062d\u0635\u0627\u0626\u064a\u0627\u062a \u0627\u0644\u0645\u062e\u0631\u062c \u062e\u0644\u0627\u0644 1 \u062f\u0642\u064a\u0642\u0629"), overview); // إحصائيات المخرج خلال 1 دقيقة
 	statusBar->addStretch(1);
 	statusBar->addWidget(overviewTitle_);
 	statusBar->addStretch(1);
@@ -1398,18 +1398,7 @@ void SrtlaDock::updateOverviewSparklines()
 	const int windowSeconds = std::max(1, historyWindowSeconds_);
 	const QString minutes = QString::number(windowSeconds / 60);
 	if (overviewTitle_)
-	{
-		const int mins = windowSeconds / 60;
-		const QString prefix = QStringLiteral("\u0625\u062d\u0635\u0627\u0626\u064a\u0627\u062a \u0627\u0644\u0645\u062e\u0631\u062c"); // إحصائيات المخرج
-		QString span;
-		if (mins <= 1)
-			span = QStringLiteral("\u062e\u0644\u0627\u0644 \u062f\u0642\u064a\u0642\u0629"); // خلال دقيقة
-		else if (mins == 2)
-			span = QStringLiteral("\u062e\u0644\u0627\u0644 \u062f\u0642\u064a\u0642\u062a\u064a\u0646"); // خلال دقيقتين
-		else
-			span = QStringLiteral("\u062e\u0644\u0627\u0644 %1 \u062f\u0642\u0627\u0626\u0642").arg(minutes); // خلال N دقائق
-		overviewTitle_->setText(prefix + QLatin1Char(' ') + span);
-	}
+		overviewTitle_->setText(QStringLiteral("\u0625\u062d\u0635\u0627\u0626\u064a\u0627\u062a \u0627\u0644\u0645\u062e\u0631\u062c \u062e\u0644\u0627\u0644 %1 \u062f\u0642\u064a\u0642\u0629").arg(minutes)); // إحصائيات المخرج خلال N دقيقة
 	for (size_t index = 0; index < metricHistory_.size(); ++index) {
 		const auto values = history_tail(metricHistory_[index], windowSeconds);
 		if (index == 0 || index == 5)
@@ -1574,6 +1563,9 @@ void SrtlaDock::syncSimpleView()
 	simpleStatus_->setTextFormat(Qt::PlainText);
 	simpleStatus_->setText(label);
 	simpleStatus_->setStyleSheet(QStringLiteral("color: %1;").arg(color));
+	// Same green for "Live" in the advanced page's status label.
+	state_->setStyleSheet(color == QStringLiteral("#2e9e6b") ? QStringLiteral("font-weight: 600; color: #2e9e6b;")
+								  : QStringLiteral("font-weight: 600;"));
 	simpleDetail_->setText(detail);
 	simpleDetail_->setVisible(!detail.isEmpty());
 	simpleStart_->setText(startStop_->text());
@@ -1951,6 +1943,8 @@ void SrtlaDock::refreshStatus()
 		.arg(root.value(QStringLiteral("srt_dropped_bytes")).toInteger()));
 	const auto state = root.value(QStringLiteral("state")).toString(active > 0 ? tr("Live") : tr("Waiting for network"));
 	state_->setText(visible_text(state));
+	state_->setStyleSheet(state == QStringLiteral("Live") ? QStringLiteral("font-weight: 600; color: #2e9e6b;")
+							      : QStringLiteral("font-weight: 600;"));
 	if (state == QStringLiteral("Live"))
 		wentLive_ = true;
 	const auto error = root.value(QStringLiteral("error")).toString();
