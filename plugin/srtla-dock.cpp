@@ -716,7 +716,7 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	statusBar->setContentsMargins(0, 0, 0, 0);
 	statusBar->addWidget(backButton_);
 	statusBar->addWidget(state_);
-	overviewTitle_ = new QLabel(tr("Output overview · last 60 seconds"), overview);
+	overviewTitle_ = new QLabel(QStringLiteral("\u0625\u062d\u0635\u0627\u0626\u064a\u0627\u062a \u0627\u0644\u0645\u062e\u0631\u062c \u062e\u0644\u0627\u0644 \u062f\u0642\u064a\u0642\u0629"), overview); // إحصائيات المخرج خلال دقيقة
 	statusBar->addStretch(1);
 	statusBar->addWidget(overviewTitle_);
 	statusBar->addStretch(1);
@@ -744,12 +744,17 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 		tileLayout->setSpacing(0);
 		auto *title = new QLabel(metricNames[static_cast<size_t>(index)], tile);
 		QFont titleFont = title->font();
-		// Arabic glyphs render smaller than Latin ones at the same point size,
-		// so the Arabic titles keep the full size instead of the -1 reduction.
-		titleFont.setPointSize(metricVisible[static_cast<size_t>(index)] ? std::max(9, titleFont.pointSize())
+		// Arabic titles are larger and bold so they stay clearly readable
+		// (Arabic glyphs render smaller than Latin ones at the same point size).
+		titleFont.setPointSize(metricVisible[static_cast<size_t>(index)] ? std::max(11, titleFont.pointSize() + 2)
 										   : std::max(8, titleFont.pointSize() - 1));
+		if (metricVisible[static_cast<size_t>(index)])
+			titleFont.setWeight(QFont::Bold);
 		title->setFont(titleFont);
+		// Centre title and value so each value sits directly under its title, whatever
+		// the text direction (Arabic titles would otherwise align right, Latin values left).
 		title->setLayoutDirection(Qt::LeftToRight);
+		title->setAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
 		tile->setVisible(metricVisible[static_cast<size_t>(index)]);
 		metricValues_[static_cast<size_t>(index)] = new QLabel(QStringLiteral("--"), tile);
 		QFont valueFont = metricValues_[static_cast<size_t>(index)]->font();
@@ -757,6 +762,8 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 		valueFont.setWeight(QFont::DemiBold);
 		metricValues_[static_cast<size_t>(index)]->setFont(valueFont);
 		metricValues_[static_cast<size_t>(index)]->setMinimumWidth(55);
+		metricValues_[static_cast<size_t>(index)]->setLayoutDirection(Qt::LeftToRight);
+		metricValues_[static_cast<size_t>(index)]->setAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
 		metricSparklines_[static_cast<size_t>(index)] = new SparklineWidget(tile);
 		metricSparklines_[static_cast<size_t>(index)]->setToolTip(tr("Recent history; updates once per second"));
 		tileLayout->addWidget(title);
@@ -1391,7 +1398,18 @@ void SrtlaDock::updateOverviewSparklines()
 	const int windowSeconds = std::max(1, historyWindowSeconds_);
 	const QString minutes = QString::number(windowSeconds / 60);
 	if (overviewTitle_)
-		overviewTitle_->setText(tr("Output overview · last %1 min").arg(minutes));
+	{
+		const int mins = windowSeconds / 60;
+		const QString prefix = QStringLiteral("\u0625\u062d\u0635\u0627\u0626\u064a\u0627\u062a \u0627\u0644\u0645\u062e\u0631\u062c"); // إحصائيات المخرج
+		QString span;
+		if (mins <= 1)
+			span = QStringLiteral("\u062e\u0644\u0627\u0644 \u062f\u0642\u064a\u0642\u0629"); // خلال دقيقة
+		else if (mins == 2)
+			span = QStringLiteral("\u062e\u0644\u0627\u0644 \u062f\u0642\u064a\u0642\u062a\u064a\u0646"); // خلال دقيقتين
+		else
+			span = QStringLiteral("\u062e\u0644\u0627\u0644 %1 \u062f\u0642\u0627\u0626\u0642").arg(minutes); // خلال N دقائق
+		overviewTitle_->setText(prefix + QLatin1Char(' ') + span);
+	}
 	for (size_t index = 0; index < metricHistory_.size(); ++index) {
 		const auto values = history_tail(metricHistory_[index], windowSeconds);
 		if (index == 0 || index == 5)
