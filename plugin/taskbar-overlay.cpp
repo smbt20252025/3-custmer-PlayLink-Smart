@@ -5,11 +5,99 @@
 #include <QColor>
 #include <QImage>
 #include <QPainter>
+#include <QApplication>
+#include <QIcon>
 #include <QPen>
+#include <QPixmap>
+#include <QPointer>
+#include <QSystemTrayIcon>
 #include <QRectF>
 #include <QWidget>
 
 #include <cstring>
+
+
+namespace {
+
+QPointer<QSystemTrayIcon> g_tray;
+QIcon g_tray_original;
+qint64 g_tray_applied_key = 0;
+bool g_tray_dot_shown = false;
+
+QSystemTrayIcon *find_obs_tray(QWidget *main_window)
+{
+	if (main_window) {
+		const auto trays = main_window->findChildren<QSystemTrayIcon *>();
+		if (!trays.isEmpty())
+			return trays.first();
+	}
+	for (QWidget *top : QApplication::topLevelWidgets()) {
+		const auto trays = top->findChildren<QSystemTrayIcon *>();
+		if (!trays.isEmpty())
+			return trays.first();
+	}
+	return nullptr;
+}
+
+QIcon with_red_dot(const QIcon &base)
+{
+	QPixmap pixmap = base.pixmap(64, 64);
+	if (pixmap.isNull())
+		return QIcon();
+	{
+		QPainter painter(&pixmap);
+		painter.setRenderHint(QPainter::Antialiasing, true);
+		const qreal w = pixmap.width();
+		const qreal h = pixmap.height();
+		const qreal d = w * 0.46;
+		painter.setPen(QPen(QColor(110, 0, 0), w * 0.03));
+		painter.setBrush(QColor(232, 17, 35));
+		painter.drawEllipse(QRectF(w * 0.02, h - d - h * 0.02, d, d)); // bottom-left
+	}
+	return QIcon(pixmap);
+}
+
+} // namespace
+
+namespace playlink {
+
+void update_tray_icon_dot(QWidget *main_window, bool active)
+{
+	if (active) {
+		QSystemTrayIcon *tray = find_obs_tray(main_window);
+		if (!tray)
+			return;
+		const qint64 key = tray->icon().cacheKey();
+		if (g_tray == tray && g_tray_dot_shown && key == g_tray_applied_key)
+			return; // already showing our dotted icon
+		// Treat whatever OBS currently shows as the original (OBS may have changed it).
+		const QIcon original = tray->icon();
+		const QIcon dotted = with_red_dot(original);
+		if (dotted.isNull())
+			return;
+		g_tray_original = original;
+		tray->setIcon(dotted);
+		g_tray = tray;
+		g_tray_applied_key = tray->icon().cacheKey();
+		g_tray_dot_shown = true;
+		return;
+	}
+	if (g_tray_dot_shown && g_tray) {
+		// Restore only if OBS has not replaced our icon in the meantime.
+		if (g_tray->icon().cacheKey() == g_tray_applied_key)
+			g_tray->setIcon(g_tray_original);
+	}
+	g_tray_dot_shown = false;
+}
+
+void release_tray_icon_dot()
+{
+	update_tray_icon_dot(nullptr, false);
+	g_tray = nullptr;
+	g_tray_original = QIcon();
+}
+
+} // namespace playlink
 
 #ifdef _WIN32
 

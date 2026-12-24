@@ -824,7 +824,9 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	autoBitrate_->setVisible(false);
 	videoBitrateLabel->setVisible(false);
 	manualBitrate_->setVisible(false);
+	// Half of the row, aligned to the left.
 	bitrateRow->addWidget(maxBitrate_, 1);
+	bitrateRow->addStretch(1);
 	layout->addLayout(bitrateRow);
 
 	// The Encoder section is not shown: only "Streaming" is supported, so there is
@@ -838,12 +840,12 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 
 	auto *adapterHeader = new QHBoxLayout();
 	adapterHeader->setContentsMargins(0, 0, 0, 0);
-	auto *adapterTitle = new QLabel(tr("Network adapters"), this);
+	auto *adapterTitle = new QLabel(QStringLiteral("\u0645\u062d\u0648\u0644\u0627\u062a \u0627\u0644\u0634\u0628\u0643\u0629"), this); // محولات الشبكة
 	QFont sectionFont = adapterTitle->font();
 	sectionFont.setWeight(QFont::DemiBold);
 	adapterTitle->setFont(sectionFont);
 	adapterCount_ = new QLabel(this);
-	showAllAdapters_ = new QCheckBox(tr("Show all adapters"), this);
+	showAllAdapters_ = new QCheckBox(QStringLiteral("\u0639\u0631\u0636 \u0643\u0644 \u0627\u0644\u0645\u062d\u0648\u0644\u0627\u062a"), this); // عرض كل المحولات
 	showAllAdapters_->setToolTip(tr("Include unchecked adapters in the list"));
 	adapterHeader->addWidget(adapterTitle);
 	adapterHeader->addWidget(adapterCount_);
@@ -973,6 +975,8 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 		// Red "live" dot on the OBS taskbar icon while the stream is running.
 		playlink::update_taskbar_overlay(static_cast<QWidget *>(obs_frontend_get_main_window()),
 						 running_ && !startInFlight_);
+		playlink::update_tray_icon_dot(static_cast<QWidget *>(obs_frontend_get_main_window()),
+					       running_ && !startInFlight_);
 	});
 	refreshAdapters();
 	syncSimpleView();
@@ -987,6 +991,7 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 SrtlaDock::~SrtlaDock()
 {
 	playlink::release_taskbar_overlay(static_cast<QWidget *>(obs_frontend_get_main_window()));
+	playlink::release_tray_icon_dot();
 	if (startThread_.joinable())
 		startThread_.join();
 	startInFlight_ = false;
@@ -1445,8 +1450,8 @@ void SrtlaDock::applyAdapterVisibility()
 				++visibleCount;
 		}
 	}
-	adapterCount_->setText(selectedCount == 0 ? tr("· none selected") : tr("· %1 selected").arg(selectedCount));
-	showAllAdapters_->setText(tr("Show all adapters (%1)").arg(links_->rowCount()));
+	adapterCount_->setText(selectedCount == 0 ? QStringLiteral("\u00b7 \u0644\u0627 \u064a\u0648\u062c\u062f \u0645\u062d\u0648\u0644 \u0645\u062d\u062f\u062f") : QStringLiteral("\u00b7 %1 \u0645\u062d\u062f\u062f").arg(selectedCount)); // "· لا يوجد محول محدد" / "· N محدد"
+	showAllAdapters_->setText(QStringLiteral("\u0639\u0631\u0636 \u0643\u0644 \u0627\u0644\u0645\u062d\u0648\u0644\u0627\u062a (%1)").arg(links_->rowCount())); // عرض كل المحولات (N)
 	const int headerHeight = links_->horizontalHeader()->height();
 	const int rowHeight = links_->verticalHeader()->defaultSectionSize();
 	links_->setMaximumHeight(headerHeight + visibleCount * rowHeight + 2 * links_->frameWidth() + 8);
