@@ -3,6 +3,7 @@
 
 #include "network-monitor.hpp"
 #include "branding-config.hpp"
+#include "taskbar-overlay.hpp"
 
 #include <obs.h>
 #include <obs-encoder.h>
@@ -911,14 +912,19 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 	stack_->setCurrentIndex(0);
 	connect(advancedButton_, &QPushButton::clicked, this, &SrtlaDock::showAdvancedPage);
 	connect(backButton_, &QPushButton::clicked, this, &SrtlaDock::showSimplePage);
-	connect(startStop_, &QPushButton::clicked, this, [this] {
+	// Stopping a live stream from the dock asks for confirmation first.
+	const auto confirmedToggle = [this] {
+		if (running_ && !startInFlight_ && !retryPending_) {
+			const auto answer = QMessageBox::question(this, QStringLiteral("\u0625\u064a\u0642\u0627\u0641 \u0627\u0644\u0628\u062b\u061f"), QStringLiteral("\u0647\u0644 \u0623\u0646\u062a \u0645\u062a\u0623\u0643\u062f \u0623\u0646\u0643 \u062a\u0631\u064a\u062f \u0625\u064a\u0642\u0627\u0641 \u0627\u0644\u0628\u062b\u061f"),
+								  QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+			if (answer != QMessageBox::Yes)
+				return;
+		}
 		toggleOutput();
 		syncSimpleView();
-	});
-	connect(simpleStart_, &QPushButton::clicked, this, [this] {
-		toggleOutput();
-		syncSimpleView();
-	});
+	};
+	connect(startStop_, &QPushButton::clicked, this, confirmedToggle);
+	connect(simpleStart_, &QPushButton::clicked, this, confirmedToggle);
 	connect(autoBitrate_, &QCheckBox::toggled, this, [this](bool automatic) {
 		manualBitrate_->setDisabled(automatic);
 		if (settings_) {
@@ -964,6 +970,9 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 		refreshAdapters();
 		refreshStatus();
 		syncSimpleView();
+		// Red "live" dot on the OBS taskbar icon while the stream is running.
+		playlink::update_taskbar_overlay(static_cast<QWidget *>(obs_frontend_get_main_window()),
+						 running_ && !startInFlight_);
 	});
 	refreshAdapters();
 	syncSimpleView();
@@ -977,6 +986,7 @@ SrtlaDock::SrtlaDock(QWidget *parent) : QWidget(parent)
 
 SrtlaDock::~SrtlaDock()
 {
+	playlink::release_taskbar_overlay(static_cast<QWidget *>(obs_frontend_get_main_window()));
 	if (startThread_.joinable())
 		startThread_.join();
 	startInFlight_ = false;

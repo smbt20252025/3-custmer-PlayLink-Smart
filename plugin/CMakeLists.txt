@@ -8,7 +8,7 @@ foreach(_pl_var SERVER_URL STREAM_ID PASSPHRASE ADVANCED_PIN LATENCY_MS PBKEYLEN
   endif()
 endforeach()
 if(NOT PLAYLINK_LATENCY_MS)
-  set(PLAYLINK_LATENCY_MS 2850)
+  set(PLAYLINK_LATENCY_MS 2000)
 endif()
 if(NOT PLAYLINK_PBKEYLEN)
   set(PLAYLINK_PBKEYLEN 16)
@@ -38,6 +38,8 @@ add_library(${SRTLA_PLUGIN_NAME} MODULE
   srtla-output.cpp
   srtla-dock.cpp
   srtla-dock.hpp
+  taskbar-overlay.cpp
+  taskbar-overlay.hpp
   stats-json.hpp
   output-capture-lifecycle.hpp
   mpegts-avformat-sink.cpp
